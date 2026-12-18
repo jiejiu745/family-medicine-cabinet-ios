@@ -151,8 +151,7 @@ struct MedicineFormView: View {
             .onChange(of: photoItem) { newItem in
                 guard let newItem else { return }
                 Task {
-                    if let loaded = try? await newItem.loadTransferable(type: Data.self),
-                       let data = loaded {
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
                         await MainActor.run {
                             newPhotoData = data
                             removePhoto = false
