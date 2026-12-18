@@ -1,0 +1,63 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore app icon
+        run: |
+          mkdir -p FamilyMedicineCabinet/Assets.xcassets/AppIcon.appiconset
+          base64 -D -i assets/AppIcon1024.png.base64 -o FamilyMedicineCabinet/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png
+          file FamilyMedicineCabinet/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project FamilyMedicineCabinet.xcodeproj \
+            -scheme FamilyMedicineCabinet \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package IPA
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app found"
+            find build -maxdepth 5 -type d -name '*.app' || true
+            exit 1
+          fi
+          rm -rf Payload FamilyMedicineCabinet-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry FamilyMedicineCabinet-unsigned.ipa Payload
+          shasum -a 256 FamilyMedicineCabinet-unsigned.ipa | tee FamilyMedicineCabinet-unsigned.ipa.sha256
+          ls -lh FamilyMedicineCabinet-unsigned.ipa*
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FamilyMedicineCabinet-unsigned-ipa
+          path: |
+            FamilyMedicineCabinet-unsigned.ipa
+            FamilyMedicineCabinet-unsigned.ipa.sha256
+          if-no-files-found: error
