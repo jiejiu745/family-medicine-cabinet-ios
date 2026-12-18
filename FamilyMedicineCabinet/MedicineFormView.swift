@@ -21,6 +21,12 @@ struct MedicineFormView: View {
     @State private var expiryTouched: Bool
     /// 正在把识别结果写入表单时，避免 onChange 把它误记为用户手动修改。
     @State private var applyingRecognition = false
+    /// 分类是否已被用户手动选过；选过就不再自动归类覆盖。
+    @State private var categoryTouched = false
+    /// 最近一次自动归类设定的分类，用于区分分类变化是自动还是手动。
+    @State private var lastAutoCategory: String?
+    /// 自动归类后的小提示。
+    @State private var autoCategoryMessage: String?
 
     init(medicine: Medicine, isNew: Bool) {
         self.isNew = isNew
@@ -74,6 +80,11 @@ struct MedicineFormView: View {
                         ForEach(allCategories, id: \.self) { category in
                             Text(category).tag(category)
                         }
+                    }
+                    if let autoCategoryMessage {
+                        Text(autoCategoryMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
 
                     HStack {
@@ -198,6 +209,13 @@ struct MedicineFormView: View {
                     onCancel: { showingGuidedCapture = false }
                 )
             }
+            .onChange(of: draft.name) { _ in autoClassify() }
+            .onChange(of: draft.category) { newCategory in
+                if newCategory != lastAutoCategory {
+                    categoryTouched = true
+                    autoCategoryMessage = nil
+                }
+            }
             .onChange(of: expiryMode) { _ in markExpiryTouched() }
             .onChange(of: expiryYear) { _ in markExpiryTouched() }
             .onChange(of: expiryMonth) { _ in markExpiryTouched() }
@@ -245,6 +263,21 @@ struct MedicineFormView: View {
         }
     }
 
+    /// 根据药名自动归类；用户手动选过分类后不再自动改。
+    private func autoClassify() {
+        if categoryTouched { return }
+        guard let suggested = MedicineCategoryClassifier.suggestedCategory(forName: draft.name),
+              store.categories.contains(suggested) else {
+            autoCategoryMessage = nil
+            return
+        }
+        lastAutoCategory = suggested
+        if draft.category != suggested {
+            draft.category = suggested
+        }
+        autoCategoryMessage = "已自动归类为：\(suggested)，可手动修改"
+    }
+
     private func markExpiryTouched() {
         if !applyingRecognition {
             expiryTouched = true
@@ -284,6 +317,7 @@ struct MedicineFormView: View {
             filled.append("有效期")
         }
         applyingRecognition = false
+        autoClassify()
 
         if !filled.isEmpty {
             recognitionMessage = "已识别\(filled.joined(separator: "、"))，请核对后再保存。"

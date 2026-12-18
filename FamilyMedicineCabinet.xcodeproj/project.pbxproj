@@ -15,6 +15,7 @@
 		0000000000000000000000CD /* BarcodeScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000069 /* BarcodeScannerView.swift */; };
 		0000000000000000000000CF /* MedicineTextRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006C /* MedicineTextRecognizer.swift */; };
 		0000000000000000000000D0 /* GuidedMedicineCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006D /* GuidedMedicineCaptureView.swift */; };
+		0000000000000000000000D1 /* MedicineCategoryClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006E /* MedicineCategoryClassifier.swift */; };
 		0000000000000000000000CE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006A /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -29,6 +30,7 @@
 		00000000000000000000006A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		00000000000000000000006C /* MedicineTextRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicineTextRecognizer.swift; sourceTree = "<group>"; };
 		00000000000000000000006D /* GuidedMedicineCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedMedicineCaptureView.swift; sourceTree = "<group>"; };
+		00000000000000000000006E /* MedicineCategoryClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicineCategoryClassifier.swift; sourceTree = "<group>"; };
 		00000000000000000000006B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -62,6 +64,7 @@
 				000000000000000000000069 /* BarcodeScannerView.swift */,
 				00000000000000000000006C /* MedicineTextRecognizer.swift */,
 				00000000000000000000006D /* GuidedMedicineCaptureView.swift */,
+				00000000000000000000006E /* MedicineCategoryClassifier.swift */,
 				00000000000000000000006A /* Assets.xcassets */,
 				00000000000000000000006B /* Info.plist */,
 			);
@@ -153,6 +156,7 @@
 				0000000000000000000000CD /* BarcodeScannerView.swift in Sources */,
 				0000000000000000000000CF /* MedicineTextRecognizer.swift in Sources */,
 				0000000000000000000000D0 /* GuidedMedicineCaptureView.swift in Sources */,
+				0000000000000000000000D1 /* MedicineCategoryClassifier.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
