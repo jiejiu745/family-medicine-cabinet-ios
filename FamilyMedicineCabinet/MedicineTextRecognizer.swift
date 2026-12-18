@@ -35,13 +35,13 @@ return
 let orientation = CGImagePropertyOrientation(image.imageOrientation)
 DispatchQueue.global(qos:.userInitiated).async {
 let request = VNRecognizeTextRequest()
-request.recognitionLevel =.accurate
+request.recognitionLevel = .accurate
 request.recognitionLanguages = ["zh-Hans", "en-US"]
 request.usesLanguageCorrection = true
 
 let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
 var lines: [RecognizedTextLine] = []
-if (try? handler.perform([request]))!= nil,
+if (try? handler.perform([request])) != nil,
 let observations = request.results {
 lines = observations.compactMap { observation in
 guard let candidate = observation.topCandidates(1).first else { return nil}
@@ -57,15 +57,15 @@ DispatchQueue.main.async { completion(info)}
 private extension CGImagePropertyOrientation {
 init(_ orientation: UIImage.Orientation) {
 switch orientation {
-case.up: self =.up
-case.upMirrored: self =.upMirrored
-case.down: self =.down
-case.downMirrored: self =.downMirrored
-case.left: self =.left
-case.leftMirrored: self =.leftMirrored
-case.right: self =.right
-case.rightMirrored: self =.rightMirrored
-@unknown default: self =.up
+case.up: self = .up
+case.upMirrored: self = .upMirrored
+case.down: self = .down
+case.downMirrored: self = .downMirrored
+case.left: self = .left
+case.leftMirrored: self = .leftMirrored
+case.right: self = .right
+case.rightMirrored: self = .rightMirrored
+@unknown default: self = .up
 }
 }
 }
@@ -285,7 +285,7 @@ let range = NSRange(text.startIndex..., in: text)
 return regex.matches(in: text, range: range).map { match in
 (0..<match.numberOfRanges).map { index in
 let groupRange = match.range(at: index)
-guard groupRange.location!= NSNotFound,
+guard groupRange.location != NSNotFound,
 let swiftRange = Range(groupRange, in: text) else {
 return ""
 }
