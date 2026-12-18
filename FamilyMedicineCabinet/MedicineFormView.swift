@@ -1,0 +1,356 @@
+import PhotosUI
+import SwiftUI
+
+struct MedicineFormView: View {
+    @EnvironmentObject private var store: MedicineStore
+    @Environment(\.dismiss) private var dismiss
+
+    let isNew: Bool
+
+    @State private var draft: Medicine
+    @State private var expiryMode: ExpiryPrecision
+    @State private var expiryYear: Int
+    @State private var expiryMonth: Int
+    @State private var expiryDate: Date
+    @State private var photoItem: PhotosPickerItem?
+    @State private var newPhotoData: Data?
+    @State private var removePhoto = false
+    @State private var showingScanner = false
+
+    init(medicine: Medicine, isNew: Bool) {
+        self.isNew = isNew
+        _draft = State(initialValue: medicine)
+        _expiryMode = State(initialValue: medicine.expiryPrecision)
+        let calendar = Calendar.current
+        let now = Date()
+        _expiryYear = State(initialValue: medicine.expiryYear ?? calendar.component(.year, from: now))
+        _expiryMonth = State(initialValue: medicine.expiryMonth ?? calendar.component(.month, from: now))
+        _expiryDate = State(initialValue: medicine.expiryDate ?? now)
+    }
+
+    private var canSave: Bool {
+        !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("药品") {
+                    TextField("药名（必填）", text: $draft.name)
+                    TextField("规格，比如 0.3g×24片", text: $draft.specification)
+
+                    Picker("分类", selection: $draft.category) {
+                        ForEach(allCategories, id: \.self) { category in
+                            Text(category).tag(category)
+                        }
+                    }
+
+                    HStack {
+                        Text("数量")
+                        Spacer()
+                        Stepper(value: $draft.quantity, in: 0...9999) {
+                            Text("\(draft.quantity)")
+                                .monospacedDigit()
+                        }
+                        .fixedSize()
+                        TextField("单位", text: $draft.unit)
+                            .frame(width: 56)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+
+                Section("有效期") {
+                    Picker("填写方式", selection: $expiryMode) {
+                        ForEach(ExpiryPrecision.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if expiryMode == .month {
+                        HStack {
+                            Picker("年", selection: $expiryYear) {
+                                ForEach(yearRange, id: \.self) { year in
+                                    Text("\(year)年").tag(year)
+                                }
+                            }
+                            Picker("月", selection: $expiryMonth) {
+                                ForEach(1...12, id: \.self) { month in
+                                    Text("\(month)月").tag(month)
+                                }
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .frame(height: 120)
+                    } else if expiryMode == .day {
+                        DatePicker("有效期至", selection: $expiryDate, displayedComponents: .date)
+                    } else {
+                        Text("不填也可以，之后想起来再补。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("存放和条码") {
+                    TextField("存放位置，比如 客厅抽屉", text: $draft.location)
+                    HStack {
+                        TextField("条码（扫码后自动带入）", text: $draft.barcode)
+                            .keyboardType(.numbersAndPunctuation)
+                        Button {
+                            showingScanner = true
+                        } label: {
+                            Image(systemName: "barcode.viewfinder")
+                        }
+                        .accessibilityLabel("扫描条码")
+                    }
+                    if isNew && !draft.barcode.isEmpty {
+                        Text("第一次扫到这个条码，请确认药名和有效期。保存后，下次再扫就能认出来。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("照片（可选）") {
+                    photoPreview
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label(hasPhoto ? "换一张照片" : "从相册选照片", systemImage: "photo")
+                    }
+                    if hasPhoto {
+                        Button("删除照片", role: .destructive) {
+                            newPhotoData = nil
+                            photoItem = nil
+                            removePhoto = true
+                        }
+                    }
+                }
+
+                Section("备注") {
+                    TextField("比如 谁的药、开封日期", text: $draft.notes, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+            }
+            .navigationTitle(isNew ? "新增药品" : "编辑药品")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                        .disabled(!canSave)
+                }
+            }
+            .sheet(isPresented: $showingScanner) {
+                BarcodeScannerView(
+                    onScan: { code in
+                        draft.barcode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+                        showingScanner = false
+                    },
+                    onCancel: { showingScanner = false }
+                )
+            }
+            .onChange(of: photoItem) { newItem in
+                guard let newItem else { return }
+                Task {
+                    if let loaded = try? await newItem.loadTransferable(type: Data.self),
+                       let data = loaded {
+                        await MainActor.run {
+                            newPhotoData = data
+                            removePhoto = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var allCategories: [String] {
+        var result = store.categories
+        if !result.contains(draft.category) && !draft.category.isEmpty {
+            result.append(draft.category)
+        }
+        return result
+    }
+
+    private var yearRange: [Int] {
+        let current = Calendar.current.component(.year, from: Date())
+        return Array((current - 5)...(current + 15))
+    }
+
+    private var hasPhoto: Bool {
+        if removePhoto { return false }
+        return newPhotoData != nil || draft.photoFilename != nil
+    }
+
+    @ViewBuilder
+    private var photoPreview: some View {
+        if let newPhotoData, let image = UIImage(data: newPhotoData) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(height: 180)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        } else if !removePhoto, let image = store.photoImage(for: draft) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(height: 180)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        } else {
+            Label("拍一张药盒照片，以后找药更方便", systemImage: "camera")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func save() {
+        var item = draft
+        item.expiryPrecision = expiryMode
+        switch expiryMode {
+        case .none:
+            item.expiryYear = nil
+            item.expiryMonth = nil
+            item.expiryDay = nil
+        case .month:
+            item.expiryYear = expiryYear
+            item.expiryMonth = expiryMonth
+            item.expiryDay = nil
+        case .day:
+            let components = Calendar.current.dateComponents([.year, .month, .day], from: expiryDate)
+            item.expiryYear = components.year
+            item.expiryMonth = components.month
+            item.expiryDay = components.day
+        }
+        if item.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            item.unit = "盒"
+        }
+        store.save(item, photoData: newPhotoData, removePhoto: removePhoto)
+        dismiss()
+    }
+}
+
+struct MedicineDetailView: View {
+    @EnvironmentObject private var store: MedicineStore
+    @Environment(\.dismiss) private var dismiss
+
+    let medicineID: UUID
+
+    @State private var showingEdit = false
+    @State private var showingDeleteConfirm = false
+
+    private var medicine: Medicine? {
+        store.medicine(id: medicineID)
+    }
+
+    var body: some View {
+        Group {
+            if let medicine {
+                List {
+                    if let image = store.photoImage(for: medicine) {
+                        Section {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(height: 240)
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                                .listRowInsets(EdgeInsets())
+                        }
+                    }
+
+                    Section {
+                        detailRow("药名", medicine.name)
+                        if !medicine.specification.isEmpty {
+                            detailRow("规格", medicine.specification)
+                        }
+                        detailRow("分类", medicine.category)
+                        detailRow("存放位置", medicine.location.isEmpty ? "未填写" : medicine.location)
+                        detailRow("有效期", medicine.expiryText)
+                        detailRow("状态", medicine.remainingText)
+                        if !medicine.barcode.isEmpty {
+                            detailRow("条码", medicine.barcode)
+                        }
+                        if !medicine.notes.isEmpty {
+                            detailRow("备注", medicine.notes)
+                        }
+                    }
+
+                    Section("数量") {
+                        HStack {
+                            Text("现在有")
+                            Spacer()
+                            Button {
+                                store.changeQuantity(id: medicine.id, delta: -1)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .font(.title2)
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(medicine.quantity <= 0)
+
+                            Text("\(medicine.quantity) \(medicine.unit)")
+                                .font(.headline)
+                                .frame(minWidth: 76)
+
+                            Button {
+                                store.changeQuantity(id: medicine.id, delta: 1)
+                            } label: {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.title2)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+
+                    Section {
+                        Button {
+                            showingEdit = true
+                        } label: {
+                            Label("编辑这盒药", systemImage: "pencil")
+                        }
+
+                        Button(role: .destructive) {
+                            showingDeleteConfirm = true
+                        } label: {
+                            Label("删除记录", systemImage: "trash")
+                        }
+                    }
+
+                    Section {
+                        Text("用药请以药品说明书和医生/药师指导为准。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .navigationTitle(medicine.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .sheet(isPresented: $showingEdit) {
+                    MedicineFormView(medicine: medicine, isNew: false)
+                }
+                .confirmationDialog("确定删除这条记录吗？", isPresented: $showingDeleteConfirm, titleVisibility: .visible) {
+                    Button("删除", role: .destructive) {
+                        store.delete(medicine)
+                        dismiss()
+                    }
+                    Button("取消", role: .cancel) {}
+                }
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "tray")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text("这条记录已经不存在了")
+                        .foregroundStyle(.secondary)
+                }
+                .navigationTitle("药品详情")
+            }
+        }
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(title)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
