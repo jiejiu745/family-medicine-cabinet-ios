@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -13,12 +12,10 @@ struct MedicineFormView: View {
     @State private var expiryYear: Int
     @State private var expiryMonth: Int
     @State private var expiryDate: Date
-    @State private var photoItem: PhotosPickerItem?
     @State private var newPhotoData: Data?
     @State private var removePhoto = false
     @State private var showingScanner = false
-    @State private var showingCamera = false
-    @State private var isRecognizing = false
+    @State private var showingGuidedCapture = false
     @State private var recognitionMessage: String?
     /// 有效期是否已被用户（或已有记录）填过；填过就不再用识别结果覆盖。
     @State private var expiryTouched: Bool
@@ -44,6 +41,31 @@ struct MedicineFormView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button {
+                        showingGuidedCapture = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "camera.viewfinder")
+                                .font(.title2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("拍照录入")
+                                    .font(.headline)
+                                Text("拍药盒正面和有效期，自动填好药名、规格、有效期")
+                                    .font(.footnote)
+                                    .opacity(0.85)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .opacity(0.7)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.vertical, 6)
+                    }
+                    .listRowBackground(Color.teal)
+                }
+
                 Section("药品") {
                     TextField("药名（必填）", text: $draft.name)
                     TextField("规格，比如 0.3g×24片", text: $draft.specification)
@@ -121,37 +143,23 @@ struct MedicineFormView: View {
 
                 Section("药盒照片（可选）") {
                     photoPreview
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button {
-                            showingCamera = true
-                        } label: {
-                            Label("拍照识别药盒", systemImage: "camera")
-                        }
-                        .disabled(isRecognizing)
+                    Button {
+                        showingGuidedCapture = true
+                    } label: {
+                        Label(hasPhoto ? "重新拍照录入" : "拍照录入", systemImage: "camera")
                     }
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label(hasPhoto ? "换一张照片识别" : "从相册选照片识别", systemImage: "photo")
-                    }
-                    .disabled(isRecognizing)
-                    if isRecognizing {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("正在识别药盒文字…")
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if let recognitionMessage {
+                    if let recognitionMessage {
                         Text(recognitionMessage)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("对准药盒正面拍清楚，药名、规格、有效期会自动填好，你核对后再保存。已填的内容不会被改动。")
+                        Text("点上方「拍照录入」，先拍药盒正面、再拍有效期，药名、规格、有效期会自动填好，你核对后再保存。已填的内容不会被改动。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     if hasPhoto {
                         Button("删除照片", role: .destructive) {
                             newPhotoData = nil
-                            photoItem = nil
                             removePhoto = true
                         }
                     }
@@ -181,26 +189,14 @@ struct MedicineFormView: View {
                     onCancel: { showingScanner = false }
                 )
             }
-            .sheet(isPresented: $showingCamera) {
-                CameraImagePicker(
-                    onImage: { image in
-                        showingCamera = false
-                        handlePickedImage(image, data: image.jpegData(compressionQuality: 0.85))
+            .sheet(isPresented: $showingGuidedCapture) {
+                GuidedMedicineCaptureView(
+                    onComplete: { result in
+                        showingGuidedCapture = false
+                        handleGuidedResult(result)
                     },
-                    onCancel: { showingCamera = false }
+                    onCancel: { showingGuidedCapture = false }
                 )
-                .ignoresSafeArea()
-            }
-            .onChange(of: photoItem) { newItem in
-                guard let newItem else { return }
-                Task {
-                    if let data = try? await newItem.loadTransferable(type: Data.self),
-                       let image = UIImage(data: data) {
-                        await MainActor.run {
-                            handlePickedImage(image, data: data)
-                        }
-                    }
-                }
             }
             .onChange(of: expiryMode) { _ in markExpiryTouched() }
             .onChange(of: expiryYear) { _ in markExpiryTouched() }
@@ -255,16 +251,11 @@ struct MedicineFormView: View {
         }
     }
 
-    /// 拍照/选图后：保存照片并识别文字，只填空字段。
-    private func handlePickedImage(_ image: UIImage, data: Data?) {
-        newPhotoData = data
+    /// 引导拍照完成后：正面照片作为药品照片保存，识别结果只填空字段。
+    private func handleGuidedResult(_ result: GuidedCaptureResult) {
+        newPhotoData = result.frontPhotoData ?? result.frontImage.jpegData(compressionQuality: 0.85)
         removePhoto = false
-        isRecognizing = true
-        recognitionMessage = nil
-        MedicineTextRecognizer.recognize(image: image) { info in
-            isRecognizing = false
-            applyRecognized(info)
-        }
+        applyRecognized(result.info)
     }
 
     private func applyRecognized(_ info: RecognizedMedicineInfo) {
@@ -297,7 +288,7 @@ struct MedicineFormView: View {
         if !filled.isEmpty {
             recognitionMessage = "已识别\(filled.joined(separator: "、"))，请核对后再保存。"
         } else if info.isEmpty {
-            recognitionMessage = "没识别出药品信息，请对准药盒正面、光线好一点再拍，或手动填写。"
+            recognitionMessage = "没识别出药品信息，请对准药盒正面和有效期、光线好一点再拍，或手动填写。"
         } else {
             recognitionMessage = "已识别，但你已填的内容没有改动；需要的话可以手动修改。"
         }
