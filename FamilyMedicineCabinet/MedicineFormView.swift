@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 
 struct MedicineFormView: View {
     @EnvironmentObject private var store: MedicineStore
@@ -16,6 +17,13 @@ struct MedicineFormView: View {
     @State private var newPhotoData: Data?
     @State private var removePhoto = false
     @State private var showingScanner = false
+    @State private var showingCamera = false
+    @State private var isRecognizing = false
+    @State private var recognitionMessage: String?
+    /// 有效期是否已被用户（或已有记录）填过；填过就不再用识别结果覆盖。
+    @State private var expiryTouched: Bool
+    /// 正在把识别结果写入表单时，避免 onChange 把它误记为用户手动修改。
+    @State private var applyingRecognition = false
 
     init(medicine: Medicine, isNew: Bool) {
         self.isNew = isNew
@@ -26,6 +34,7 @@ struct MedicineFormView: View {
         _expiryYear = State(initialValue: medicine.expiryYear ?? calendar.component(.year, from: now))
         _expiryMonth = State(initialValue: medicine.expiryMonth ?? calendar.component(.month, from: now))
         _expiryDate = State(initialValue: medicine.expiryDate ?? now)
+        _expiryTouched = State(initialValue: medicine.expiryYear != nil)
     }
 
     private var canSave: Bool {
@@ -110,10 +119,34 @@ struct MedicineFormView: View {
                     }
                 }
 
-                Section("照片（可选）") {
+                Section("药盒照片（可选）") {
                     photoPreview
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button {
+                            showingCamera = true
+                        } label: {
+                            Label("拍照识别药盒", systemImage: "camera")
+                        }
+                        .disabled(isRecognizing)
+                    }
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label(hasPhoto ? "换一张照片" : "从相册选照片", systemImage: "photo")
+                        Label(hasPhoto ? "换一张照片识别" : "从相册选照片识别", systemImage: "photo")
+                    }
+                    .disabled(isRecognizing)
+                    if isRecognizing {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在识别药盒文字…")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let recognitionMessage {
+                        Text(recognitionMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("对准药盒正面拍清楚，药名、规格、有效期会自动填好，你核对后再保存。已填的内容不会被改动。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     if hasPhoto {
                         Button("删除照片", role: .destructive) {
@@ -148,17 +181,31 @@ struct MedicineFormView: View {
                     onCancel: { showingScanner = false }
                 )
             }
+            .sheet(isPresented: $showingCamera) {
+                CameraImagePicker(
+                    onImage: { image in
+                        showingCamera = false
+                        handlePickedImage(image, data: image.jpegData(compressionQuality: 0.85))
+                    },
+                    onCancel: { showingCamera = false }
+                )
+                .ignoresSafeArea()
+            }
             .onChange(of: photoItem) { newItem in
                 guard let newItem else { return }
                 Task {
-                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                    if let data = try? await newItem.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
                         await MainActor.run {
-                            newPhotoData = data
-                            removePhoto = false
+                            handlePickedImage(image, data: data)
                         }
                     }
                 }
             }
+            .onChange(of: expiryMode) { _ in markExpiryTouched() }
+            .onChange(of: expiryYear) { _ in markExpiryTouched() }
+            .onChange(of: expiryMonth) { _ in markExpiryTouched() }
+            .onChange(of: expiryDate) { _ in markExpiryTouched() }
         }
     }
 
@@ -172,7 +219,9 @@ struct MedicineFormView: View {
 
     private var yearRange: [Int] {
         let current = Calendar.current.component(.year, from: Date())
-        return Array((current - 5)...(current + 15))
+        let lower = min(current - 5, expiryYear)
+        let upper = max(current + 15, expiryYear)
+        return Array(lower...upper)
     }
 
     private var hasPhoto: Bool {
@@ -197,6 +246,60 @@ struct MedicineFormView: View {
         } else {
             Label("拍一张药盒照片，以后找药更方便", systemImage: "camera")
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func markExpiryTouched() {
+        if !applyingRecognition {
+            expiryTouched = true
+        }
+    }
+
+    /// 拍照/选图后：保存照片并识别文字，只填空字段。
+    private func handlePickedImage(_ image: UIImage, data: Data?) {
+        newPhotoData = data
+        removePhoto = false
+        isRecognizing = true
+        recognitionMessage = nil
+        MedicineTextRecognizer.recognize(image: image) { info in
+            isRecognizing = false
+            applyRecognized(info)
+        }
+    }
+
+    private func applyRecognized(_ info: RecognizedMedicineInfo) {
+        var filled: [String] = []
+        applyingRecognition = true
+        if draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let name = info.name {
+            draft.name = name
+            filled.append("药名")
+        }
+        if draft.specification.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let specification = info.specification {
+            draft.specification = specification
+            filled.append("规格")
+        }
+        if !expiryTouched, let expiry = info.expiry {
+            if let day = expiry.day,
+               let date = Calendar.current.date(from: DateComponents(year: expiry.year, month: expiry.month, day: day)) {
+                expiryMode = .day
+                expiryDate = date
+            } else {
+                expiryMode = .month
+            }
+            expiryYear = expiry.year
+            expiryMonth = expiry.month
+            filled.append("有效期")
+        }
+        applyingRecognition = false
+
+        if !filled.isEmpty {
+            recognitionMessage = "已识别\(filled.joined(separator: "、"))，请核对后再保存。"
+        } else if info.isEmpty {
+            recognitionMessage = "没识别出药品信息，请对准药盒正面、光线好一点再拍，或手动填写。"
+        } else {
+            recognitionMessage = "已识别，但你已填的内容没有改动；需要的话可以手动修改。"
         }
     }
 
@@ -350,6 +453,49 @@ struct MedicineDetailView: View {
             Spacer()
             Text(value)
                 .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+/// 系统相机拍照（UIImagePickerController 包装）。
+struct CameraImagePicker: UIViewControllerRepresentable {
+    var onImage: (UIImage) -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        private let parent: CameraImagePicker
+
+        init(parent: CameraImagePicker) {
+            self.parent = parent
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            if let image = info[.originalImage] as? UIImage {
+                parent.onImage(image)
+            } else {
+                parent.onCancel()
+            }
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel()
         }
     }
 }

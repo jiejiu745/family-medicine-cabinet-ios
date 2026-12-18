@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>家庭药箱需要使用相机扫描药盒上的条形码或二维码，方便把药品录入药箱。</string>
+	<string>家庭药箱需要使用相机扫描药盒条码，或拍照识别药盒上的药名、规格和有效期，方便把药品录入药箱。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>家庭药箱需要从相册选择药盒照片，方便以后找药时对照。</string>
 	<key>UIApplicationSceneManifest</key>
