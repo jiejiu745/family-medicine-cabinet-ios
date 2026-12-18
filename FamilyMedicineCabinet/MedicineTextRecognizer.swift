@@ -33,7 +33,7 @@ DispatchQueue.main.async { completion(RecognizedMedicineInfo())}
 return
 }
 let orientation = CGImagePropertyOrientation(image.imageOrientation)
-DispatchQueue.global(qos:.userInitiated).async {
+DispatchQueue.global(qos: .userInitiated).async {
 let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
 request.recognitionLanguages = ["zh-Hans", "en-US"]
@@ -57,14 +57,14 @@ DispatchQueue.main.async { completion(info)}
 private extension CGImagePropertyOrientation {
 init(_ orientation: UIImage.Orientation) {
 switch orientation {
-case.up: self = .up
-case.upMirrored: self = .upMirrored
-case.down: self = .down
-case.downMirrored: self = .downMirrored
-case.left: self = .left
-case.leftMirrored: self = .leftMirrored
-case.right: self = .right
-case.rightMirrored: self = .rightMirrored
+case .up: self = .up
+case .upMirrored: self = .upMirrored
+case .down: self = .down
+case .downMirrored: self = .downMirrored
+case .left: self = .left
+case .leftMirrored: self = .leftMirrored
+case .right: self = .right
+case .rightMirrored: self = .rightMirrored
 @unknown default: self = .up
 }
 }
@@ -76,7 +76,7 @@ static func parse(lines rawLines: [RecognizedTextLine]) -> RecognizedMedicineInf
 let lines = rawLines
 .map { RecognizedTextLine(text: normalize($0.text), height: $0.height)}
 .filter {!$0.text.isEmpty}
-guard!lines.isEmpty else { return RecognizedMedicineInfo()}
+guard !lines.isEmpty else { return RecognizedMedicineInfo()}
 
 var info = RecognizedMedicineInfo()
 info.expiry = parseExpiry(lines: lines)
@@ -106,11 +106,11 @@ return expiry
 
 // 没有关键词时，收集裸日期，排除生产日期/批号行，取最晚的一个（有效期通常最晚）。
 var candidates: [RecognizedExpiry] = []
-for line in lines where!nonExpiryKeywords.contains(where: { line.text.contains($0)}) {
+for line in lines where !nonExpiryKeywords.contains(where: { line.text.contains($0)}) {
 candidates.append(contentsOf: extractDates(from: line.text, allowCompact: false))
 }
 return candidates.max { lhs, rhs in
-(lhs.year, lhs.month, lhs.day?? 28) < (rhs.year, rhs.month, rhs.day?? 28)
+(lhs.year, lhs.month, lhs.day ?? 28) < (rhs.year, rhs.month, rhs.day ?? 28)
 }
 }
 
@@ -128,7 +128,7 @@ results.append(expiry)
 }
 }
 }
-if!results.isEmpty { return results}
+if !results.isEmpty { return results}
 
 let monthPatterns = [
 #"(20\d{2})\s*年\s*(1[0-2]|0?[1-9])\s*月(?!\s*\d+\s*[日号])"#,
@@ -141,7 +141,7 @@ results.append(expiry)
 }
 }
 }
-if!results.isEmpty { return results}
+if !results.isEmpty { return results}
 
 if allowCompact {
 // 紧挨着「有效期」写的 yyyyMM，如「有效期至202712」。
@@ -220,22 +220,22 @@ private static func parseName(lines: [RecognizedTextLine]) -> String? {
 let candidates = lines.filter { line in
 let text = line.text
 guard chineseCount(in: text) >= 2, text.count <= 40 else { return false}
-guard!nameExclusions.contains(where: { text.contains($0)}) else { return false}
+guard !nameExclusions.contains(where: { text.contains($0)}) else { return false}
 // 数字占比太高的多半是批号/条码，不是药名。
 let digitCount = text.filter { $0.isNumber}.count
 return digitCount * 2 < text.count
 }
-guard!candidates.isEmpty else { return nil}
+guard !candidates.isEmpty else { return nil}
 
 // 优先含剂型词的行（字号最大的那行）；没有则取字号最大的中文行。
 let withForm = candidates.filter { line in
 dosageForms.contains(where: { line.text.contains($0)})
 }
-let pool = withForm.isEmpty? candidates: withForm
+let pool = withForm.isEmpty ? candidates : withForm
 guard let best = pool.max(by: { $0.height < $1.height}) else { return nil}
 
 let cleaned = cleanName(best.text)
-return cleaned.count >= 2? cleaned: nil
+return cleaned.count >= 2 ? cleaned : nil
 }
 
 private static func cleanName(_ text: String) -> String {
@@ -269,7 +269,7 @@ default:
 result.unicodeScalars.append(scalar)
 }
 }
-return result.trimmingCharacters(in:.whitespacesAndNewlines)
+return result.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 private static func chineseCount(in text: String) -> Int {

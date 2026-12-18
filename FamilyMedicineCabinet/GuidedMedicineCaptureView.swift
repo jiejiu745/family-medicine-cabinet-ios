@@ -262,7 +262,7 @@ struct GuidedMedicineCaptureView: View {
                     .frame(width: 22, height: 22)
             }
             Text(title)
-                .foregroundStyle(done ? .primary : .secondary)
+                .foregroundStyle(done ? Color.primary : Color.secondary)
             Spacer()
         }
         .padding(.vertical, 14)
